@@ -1,0 +1,22 @@
+# Core Dependencies - Python 3.11 Compatible
+# IMPORTANT: This project requires Python 3.11.x
+# TensorFlow 2.15.0 is the last version with Keras 2.x (required for emotion_model.h5)
+
+tensorflow>=2.15.0
+opencv-python>=4.8.1.78
+numpy>=1.24.3
+
+# Visualization
+matplotlib>=3.8.0
+seaborn>=0.13.0
+
+# Text-to-Speech (Offline)
+pyttsx3>=2.90
+
+# Face tracking
+scipy>=1.11.3
+
+# Web Backend
+fastapi>=0.104.1
+uvicorn>=0.24.0
+python-multipart>=0.0.6
