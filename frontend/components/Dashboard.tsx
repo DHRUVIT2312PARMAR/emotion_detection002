@@ -52,12 +52,11 @@ const EMOTION_THEME_MAP = {
 export default function DashboardContent() {
     const [mounted, setMounted] = useState(false);
     const [data, setData] = useState<BackendData | null>(null);
-    const [cameraUrlInput, setCameraUrlInput] = useState("");
     const [error, setError] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
     const [isRunning, setIsRunning] = useState(false);
-    const [isConnecting, setIsConnecting] = useState(false);
     const [streamKey, setStreamKey] = useState(0);
+    const [failCount, setFailCount] = useState(0);
 
     useEffect(() => {
         setMounted(true);
@@ -73,15 +72,17 @@ export default function DashboardContent() {
 
                 setData(json);
                 setIsRunning(json.is_running);
-
-                // Set initial input from backend if it exists
-                if (json.camera_url && !cameraUrlInput) {
-                    setCameraUrlInput(json.camera_url);
-                }
-
                 setError(null);
+                setFailCount(0);
             } catch (err) {
-                setError("Waiting for Python AI Brain...");
+                setFailCount(prev => {
+                    const newCount = prev + 1;
+                    // Only show alert after 6 consecutive failures (~3 seconds)
+                    if (newCount > 6) {
+                        setError("Waiting for Python AI Brain...");
+                    }
+                    return newCount;
+                });
             } finally {
                 setLoading(false);
             }
@@ -90,40 +91,9 @@ export default function DashboardContent() {
         fetchStatus();
         const interval = setInterval(fetchStatus, 500);
         return () => clearInterval(interval);
-    }, [cameraUrlInput]);
+    }, []);
 
-    const handleConnectCamera = async () => {
-        if (!cameraUrlInput.trim()) {
-            setError("Please enter a valid Camera URL");
-            return;
-        }
 
-        setIsConnecting(true);
-        setError(null);
-
-        try {
-            const res = await fetch(`${API_BASE_URL}/set_camera_url`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ url: cameraUrlInput })
-            });
-
-            if (res.ok) {
-                setStreamKey(Date.now());
-            }
-
-            if (!res.ok) {
-                const errData = await res.json();
-                throw new Error(errData.error || "Connection failed");
-            }
-
-            // Artificial delay to show connection state
-            setTimeout(() => setIsConnecting(false), 1500);
-        } catch (err: any) {
-            setError(err.message);
-            setIsConnecting(false);
-        }
-    };
 
     const toggleSystem = async (command: 'start' | 'stop') => {
         try {
@@ -160,7 +130,7 @@ export default function DashboardContent() {
 
     const currentEmotion = data?.emotion || "Neutral";
     const accentColor = `var(--${data?.heatmap || 'amber'})`;
-    const isCameraConnected = data?.system_status.camera === "Connected";
+    const isCameraConnected = data?.system_status.camera.includes("Connected");
 
     return (
         <main className="min-h-screen p-4 md:p-8 bg-grid relative flex flex-col gap-6 overflow-x-hidden" data-emotion={currentEmotion}>
@@ -192,36 +162,53 @@ export default function DashboardContent() {
                     </div>
                 </div>
 
-                {/* Camera URL Setup Interface */}
-                <div className="flex-grow max-w-2xl px-4">
-                    <div className="flex flex-col md:flex-row gap-3 items-stretch">
-                        <div className="relative flex-grow group">
-                            <input
-                                type="text"
-                                value={cameraUrlInput}
-                                onChange={(e) => setCameraUrlInput(e.target.value)}
-                                disabled={isRunning}
-                                placeholder="Example: http://192.168.1.10:8080/video"
-                                className="w-full bg-black/40 border-2 border-white/10 rounded-xl px-5 py-3 text-sm font-medium text-white focus:outline-none focus:border-blue-500/50 transition-all disabled:opacity-50"
-                            />
-                            <div className="absolute right-4 top-1/2 -translate-y-1/2">
-                                <span className={`px-2 py-1 rounded text-[8px] font-black uppercase ${isCameraConnected ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}`}>
-                                    {data?.system_status.camera || "Offline"}
-                                </span>
+                {/* USB Camera Status */}
+                <div className="flex-grow max-w-2xl px-4 flex items-center justify-center">
+                    <div className={`px-6 py-3 rounded-xl border flex items-center gap-3 transition-colors duration-500 ${isCameraConnected ? 'glass-accent border-green-500/30' : 'bg-red-900/10 border-red-500/20'}`}>
+                        {isCameraConnected ? (
+                            <Camera className="w-5 h-5 text-green-400" />
+                        ) : (
+                            <div className="w-5 h-5 relative">
+                                <Camera className="w-5 h-5 text-red-500 opacity-50 absolute inset-0" />
+                                <div className="absolute inset-0 flex items-center justify-center">
+                                    <div className="w-full h-0.5 bg-red-500 rotate-45 transform origin-center" />
+                                </div>
                             </div>
+                        )}
+                        <div className="flex flex-col">
+                            <span className="text-[10px] uppercase font-black tracking-widest text-slate-500">Video Source</span>
+                            <span className={`text-sm font-bold ${isCameraConnected ? 'text-green-400' : 'text-red-400'}`}>
+                                {data?.system_status.camera || "Searching for USB Device..."}
+                            </span>
                         </div>
-                        <button
-                            onClick={handleConnectCamera}
-                            disabled={isRunning || isConnecting}
-                            className={`flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-black uppercase tracking-widest text-xs transition-colors duration-300 ${isCameraConnected ? 'bg-green-600/20 text-green-400 border border-green-500/30' : 'bg-blue-600 text-white hover:bg-blue-500'} disabled:opacity-50`}
-                        >
-                            {isConnecting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
-                            {isCameraConnected ? "Camera Ready" : "Connect Camera"}
-                        </button>
                     </div>
                 </div>
 
                 <div className="flex items-center gap-4 self-end xl:self-auto">
+                    {/* Reset Camera Button */}
+                    <button
+                        onClick={async () => {
+                            try {
+                                // 1. Trigger Reset on Backend
+                                await fetch(`${API_BASE_URL}/reset_camera`, { method: 'POST' });
+
+                                // 2. Force Frontend Refresh after brief delay
+                                setTimeout(() => {
+                                    setStreamKey(Date.now());
+                                    // Also clear any lingering error states
+                                    setError(null);
+                                    setIsRunning(true); // Assume we want to start back up
+                                }, 2000);
+
+                            } catch (e) { console.error(e); }
+                        }}
+                        className="flex items-center gap-3 bg-slate-700 hover:bg-slate-600 text-slate-200 px-5 py-3 rounded-xl font-bold uppercase tracking-widest text-xs transition-all hover:scale-105 active:scale-95 border border-white/5"
+                        title="Force Camera Re-scan"
+                    >
+                        <RefreshCw className="w-4 h-4" />
+                        <span>Reset Cam</span>
+                    </button>
+
                     {/* Master Control Toggle */}
                     {!isRunning ? (
                         <button
@@ -274,9 +261,9 @@ export default function DashboardContent() {
                                 <div className="flex flex-col items-center gap-6 opacity-40">
                                     <Power className="w-20 h-20 text-slate-600" />
                                     <p className="font-black uppercase tracking-[0.5em] text-sm text-slate-500 text-center">
-                                        Wireless Camera Standby<br />
+                                        USB Camera Standby<br />
                                         <span className="text-[10px] tracking-widest opacity-60">
-                                            Enter Phone Camera URL to Begin
+                                            Connect any USB Camera (Index 1 or 0) to Begin
                                         </span>
                                     </p>
                                 </div>
@@ -346,7 +333,7 @@ export default function DashboardContent() {
                                         <div
                                             className="h-full transition-all duration-1000 cubic-bezier(0.4, 0, 0.2, 1)"
                                             style={{
-                                                width: `${(count / (Math.max(...Object.values(data.emotion_stats)) + 0.1)) * 100}%`,
+                                                width: `${(count / (data.visitors || 1)) * 100}%`,
                                                 backgroundColor: `var(--${EMOTION_THEME_MAP[emotion as keyof typeof EMOTION_THEME_MAP] || 'amber'})`,
                                                 boxShadow: `0 0 10px var(--${EMOTION_THEME_MAP[emotion as keyof typeof EMOTION_THEME_MAP] || 'amber'})`
                                             }}
@@ -386,7 +373,7 @@ export default function DashboardContent() {
 }
 
 function StatusBadge({ icon, label, status }: { icon: any, label: string, status?: string }) {
-    const isActive = status === 'Connected' || status === 'Running' || status === 'Streaming' || status === 'Online';
+    const isActive = status?.includes('Connected') || status === 'Running' || status === 'Streaming' || status === 'Online';
     const isError = status === 'Error' || status === 'Disconnected' || status?.includes('Lost');
 
     return (

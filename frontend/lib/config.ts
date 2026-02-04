@@ -14,8 +14,8 @@ const getBaseUrl = () => {
         return `http://${window.location.hostname}:8000`;
     }
 
-    // Default fallback to laptop IP for network access consistency
-    return "http://10.200.242.88:8000";
+    // Default fallback
+    return "http://localhost:8000";
 };
 
 export const API_BASE_URL = getBaseUrl();

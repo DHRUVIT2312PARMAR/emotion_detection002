@@ -10,9 +10,16 @@ Features:
 7. Voice feedback (TTS)
 """
 
+import os
+# Suppress TensorFlow warnings
+os.environ['TF_CPP_MIN_LOG_LEVEL'] = '3'
+os.environ['TF_ENABLE_ONEDNN_OPTS'] = '0'
+
 import cv2
 import numpy as np
-from tensorflow.keras.models import load_model
+import matplotlib
+# Use a non-interactive backend to avoid GUI conflicts
+matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 import pyttsx3
@@ -20,10 +27,21 @@ import threading
 from collections import defaultdict, deque
 from scipy.spatial import distance
 import time
+try:
+    import serial
+    import serial.tools.list_ports
+    SERIAL_AVAILABLE = True
+except ImportError:
+    SERIAL_AVAILABLE = False
 
 # ============================================================================
 # SECTION 1: INITIALIZATION & CONFIGURATION
 # ============================================================================
+
+try:
+    from tf_keras.models import load_model
+except ImportError:
+    from tensorflow.keras.models import load_model
 
 # Load emotion detection model
 emotion_model = load_model("model/emotion_model.h5", compile=False)
@@ -96,6 +114,47 @@ visitor_count = 0
 tracked_faces = []  # Store face positions for tracking
 FACE_DISTANCE_THRESHOLD = 100  # Pixels - adjust based on your setup
 visitor_spoken = set()  # Track which visitors have been greeted
+is_running = True # Default state for standalone main.py
+
+def serial_worker():
+    """Background thread to listen for Arduino commands (START/STOP)"""
+    global is_running
+    if not SERIAL_AVAILABLE:
+        print("[ERR] pyserial not installed. Run 'pip install pyserial' to use Arduino buttons.")
+        return
+
+    arduino_port = None
+    
+    while True:
+        if arduino_port is None:
+            # Try to auto-detect Arduino
+            ports = list(serial.tools.list_ports.comports())
+            for p in ports:
+                if "Arduino" in p.description or "CH340" in p.description or "USB Serial" in p.description:
+                    arduino_port = p.device
+                    print(f"[OK] Found Arduino on {arduino_port}")
+                    break
+            
+            if arduino_port is None:
+                time.sleep(5)
+                continue
+
+        try:
+            with serial.Serial(arduino_port, 9600, timeout=1) as ser:
+                print(f"[INFO] Connected to Arduino on {arduino_port}")
+                while True:
+                    if ser.in_waiting > 0:
+                        line = ser.readline().decode('utf-8').strip()
+                        if line == "START":
+                            print("🟢 [ARDUINO] START Button Pressed - Starting Detection")
+                            is_running = True
+                        elif line == "STOP":
+                            print("🔴 [ARDUINO] STOP Button Pressed - Stopping Detection")
+                            is_running = False
+                    time.sleep(0.1)
+        except:
+            arduino_port = None
+            time.sleep(5)
 
 # ============================================================================
 # SECTION 5: TEXT-TO-SPEECH SETUP
@@ -231,9 +290,13 @@ def create_stats_chart(emotion_stats):
 # ============================================================================
 
 def main():
-    global visitor_count, emotion_stats, tracked_faces
+    global visitor_count, emotion_stats, tracked_faces, is_running
     
-    cap = cv2.VideoCapture(0)
+    # Start Serial Thread
+    ts = threading.Thread(target=serial_worker, daemon=True)
+    ts.start()
+    
+    cap = cv2.VideoCapture(1)
     
     # Set camera resolution for better performance
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
@@ -268,6 +331,14 @@ def main():
         
         frame_count += 1
         
+        if not is_running:
+            # Show "System Paused" on frame
+            cv2.putText(frame, "SYSTEM STOPPED - Press START Button", (50, 200),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
+            cv2.imshow("🎭 Enhanced Emotion Detection System", frame)
+            if cv2.waitKey(1) & 0xFF == 27: break
+            continue
+
         # Convert to grayscale for face detection
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         

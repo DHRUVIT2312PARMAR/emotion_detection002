@@ -363,4 +363,5 @@ Your enhanced emotion detection system is ready for exhibition use. Run `setup.b
 
 **Made with ❤️ for interactive exhibitions and installations**
 #   e m o t i o n - d e t e c t i o n 1  
+ #   e m o t i o n d e t e c t o r 0 0 1  
  
